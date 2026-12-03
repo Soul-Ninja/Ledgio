@@ -314,6 +314,7 @@ The source files (`*.js`, `*.css`) are what you edit; the `*.min.*` files are ge
 | `scripts/check_version_consistency.ps1` | Asserts version string consistency across config, service worker, README and HTML query strings |
 | `scripts/check_build_current.ps1` | Fails if minified bundles in repo differ from source files (catches stale build output) |
 | `scripts/check_migrations.ps1` | Verifies SQL migration files integrity and single source of truth in `supabase/migrations/` |
+| `scripts/check_precache.ps1` | Fails if any `sw.js` `APP_SHELL` entry or root HTML asset reference is missing on disk |
 | `npm run lint` | Runs ESLint 9 across all JS assets with 0 errors |
 | `scripts/check_overflow.ps1` | Fails if the landing page scrolls sideways at 360–1440px |
 | `scripts/verify_desktop_parity.ps1` | Pixel-compares desktop and tablet screenshots before and after a change |
@@ -330,7 +331,7 @@ Every release must verify the following automated gates and checks before taggin
 1. **Minification & Asset Verification**: Run `scripts/build.ps1` — validates version string parity across `supabase-config-p3a-v1.js`, `sw.js`, `README.md`, and HTML files; ensures all referenced scripts, styles, icons, and images exist; runs `node --check` on all minified bundles.
 2. **Linting & Code Quality**: Run `npm run lint` — ensures 0 ESLint errors across codebase.
 3. **Security Audit**: Run `scripts/verify_innerhtml_audit.ps1` — ensures 100% of `innerHTML` call sites are audited.
-4. **Migration & Build Freshness**: Run `scripts/check_migrations.ps1` and `scripts/check_build_current.ps1` — asserts 0 migration drift and 0 bundle drift.
+4. **Migration, Precache & Build Freshness**: Run `scripts/check_migrations.ps1`, `scripts/check_precache.ps1`, and `scripts/check_build_current.ps1` — asserts 0 migration drift, 0 missing precache/HTML assets, and 0 bundle drift.
 5. **Runtime Regression Suite**: Run `scripts/test_runtime_gate.ps1` — ensures all 465 automated DOM runtime assertions pass (0 failures).
 6. **Live Smoke Test**: Verify core flows (index, login, signup, reset-password, dashboard) on `https://ledgio.pages.dev` with zero console errors and <1s local-first paint.
 
@@ -345,6 +346,7 @@ Ledgio/
 ├── dashboard.html          The app
 ├── sw.js                   Service worker (app-shell cache)
 ├── manifest.json           PWA manifest + shortcuts
+├── robots.txt · sitemap.xml · _headers   Search crawl & cache rules
 ├── assets/
 │   ├── css/                styles.css (site + shared), dashboard.css (app)
 │   ├── js/                 domain modules, see "How it works"
