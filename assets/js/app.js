@@ -5428,78 +5428,151 @@
     }
   }
 
+  function renderTelemetryStats({
+    totalInstalls = 0,
+    totalLaunches = 0,
+    standaloneLaunches = 0,
+    totalAccounts = 0,
+    platforms = [],
+    accountLimited = false
+  }) {
+    const installEl = document.getElementById('stat-total-installs');
+    if (installEl) installEl.textContent = Number(totalInstalls || 0).toLocaleString();
+
+    const launchEl = document.getElementById('stat-total-launches');
+    if (launchEl) launchEl.textContent = Number(totalLaunches || 0).toLocaleString();
+
+    const userEl = document.getElementById('stat-total-users');
+    if (userEl) {
+      userEl.textContent = accountLimited
+        ? `${Number(totalAccounts || 0).toLocaleString()}*`
+        : Number(totalAccounts || 0).toLocaleString();
+      userEl.title = accountLimited
+        ? 'RLS-limited to your own profile until phase12_admin_telemetry_rpc.sql is applied in Supabase'
+        : 'Total registered accounts in profiles';
+    }
+
+    const ratioEl = document.getElementById('stat-app-ratio');
+    if (ratioEl) {
+      const ratio = totalLaunches > 0 ? Math.round((standaloneLaunches / totalLaunches) * 100) : 0;
+      ratioEl.textContent = `${ratio}% App`;
+    }
+
+    const statusPill = document.getElementById('telemetry-status-pill');
+    if (statusPill) {
+      if (accountLimited) {
+        statusPill.innerHTML = '<i class="fas fa-circle-exclamation" style="font-size: 0.65rem; margin-right: 4px; color: #f59e0b;"></i> Accounts RLS-limited (run phase12 SQL)';
+        statusPill.style.color = '#f59e0b';
+      } else {
+        statusPill.innerHTML = '<i class="fas fa-circle" style="font-size: 0.5rem; margin-right: 4px;"></i> Live Cloud Telemetry';
+        statusPill.style.color = 'var(--accent)';
+      }
+    }
+
+    const sessionsTotalEl = document.getElementById('telemetry-sessions-total');
+    if (sessionsTotalEl) {
+      sessionsTotalEl.textContent = totalLaunches > 0 ? `${Number(totalLaunches).toLocaleString()} sessions` : '';
+    }
+
+    const platformContainer = document.getElementById('platform-breakdown-container');
+    if (!platformContainer) return;
+
+    const sortedPlatforms = [...platforms].sort((a, b) => Number(b.count) - Number(a.count));
+    const platformTotal = sortedPlatforms.reduce((sum, item) => sum + Number(item.count || 0), 0);
+
+    if (sortedPlatforms.length === 0 || platformTotal === 0) {
+      platformContainer.innerHTML = `<span style="font-size: 0.8rem; color: var(--color-text-muted);">No sessions recorded yet.</span>`;
+      return;
+    }
+
+    const iconMap = {
+      'Windows': 'fa-brands fa-windows',
+      'Android': 'fa-brands fa-android',
+      'iOS': 'fa-brands fa-apple',
+      'macOS': 'fa-brands fa-apple',
+      'Linux': 'fa-brands fa-linux'
+    };
+
+    platformContainer.innerHTML = sortedPlatforms.map(({ platform, count }) => {
+      const plat = platform || 'Other';
+      const cnt = Number(count || 0);
+      const pct = Math.round((cnt / platformTotal) * 100);
+      const icon = iconMap[plat] || 'fa-solid fa-desktop';
+      return `
+        <div style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--color-card); border:1px solid var(--color-border); border-radius:20px; font-size:0.75rem; font-weight:600;">
+          <i class="${icon}"></i>
+          <span>${escapeHtml(plat)}:</span>
+          <span style="color:var(--color-primary); font-variant-numeric:tabular-nums;">${cnt.toLocaleString()} (${pct}%)</span>
+        </div>
+      `;
+    }).join('');
+  }
+
   async function loadTelemetryStats() {
     if (!isAdmin || !supabase) return;
     try {
-      // 1. Total installs
+      // Preferred: server-side aggregation RPC (no 1,000-row cap, counts all profiles)
+      const { data: rpcData, error: rpcError } = await supabase.rpc('get_admin_telemetry_stats');
+      if (!rpcError && rpcData) {
+        renderTelemetryStats({
+          totalInstalls: rpcData.total_installs,
+          totalLaunches: rpcData.total_launches,
+          standaloneLaunches: rpcData.standalone_launches,
+          totalAccounts: rpcData.total_accounts,
+          platforms: Array.isArray(rpcData.platforms) ? rpcData.platforms : [],
+          accountLimited: false
+        });
+        return;
+      }
+
+      // Fallback when phase12_admin_telemetry_rpc.sql has not been applied yet:
       const { count: installCount } = await supabase
         .from('app_analytics')
         .select('*', { count: 'exact', head: true })
         .eq('event_type', 'app_install');
 
-      // 2. Total launches & sessions
-      const { count: launchCount, data: launchData } = await supabase
+      const { count: launchCount } = await supabase
         .from('app_analytics')
-        .select('platform, display_mode')
+        .select('*', { count: 'exact', head: true })
         .eq('event_type', 'app_launch');
 
-      // 3. Registered profiles / users
+      const pageSize = 1000;
+      const totalExpected = Number(launchCount || 0);
+      const maxRows = Math.min(totalExpected || pageSize, 20000);
+      const launchRows = [];
+      for (let offset = 0; offset < maxRows; offset += pageSize) {
+        const { data: page, error: pageErr } = await supabase
+          .from('app_analytics')
+          .select('platform, display_mode')
+          .eq('event_type', 'app_launch')
+          .range(offset, offset + pageSize - 1);
+        if (pageErr || !page || page.length === 0) break;
+        launchRows.push(...page);
+        if (page.length < pageSize) break;
+      }
+
       const { count: userCount } = await supabase
         .from('profiles')
         .select('*', { count: 'exact', head: true });
 
-      // Update counters in UI
-      const installEl = document.getElementById('stat-total-installs');
-      if (installEl) installEl.textContent = (installCount !== null && installCount !== undefined) ? installCount : '0';
+      let standaloneLaunches = 0;
+      const platformCounts = {};
+      launchRows.forEach(d => {
+        if (d.display_mode === 'standalone') standaloneLaunches += 1;
+        const p = (d.platform && d.platform.trim()) ? d.platform.trim() : 'Other';
+        platformCounts[p] = (platformCounts[p] || 0) + 1;
+      });
 
-      const launchEl = document.getElementById('stat-total-launches');
-      if (launchEl) launchEl.textContent = (launchCount !== null && launchCount !== undefined) ? launchCount : '0';
+      const platforms = Object.entries(platformCounts).map(([platform, count]) => ({ platform, count }));
 
-      const userEl = document.getElementById('stat-total-users');
-      if (userEl) userEl.textContent = (userCount !== null && userCount !== undefined) ? userCount : '1';
-
-      if (launchData && launchData.length > 0) {
-        const standaloneCount = launchData.filter(d => d.display_mode === 'standalone').length;
-        const ratio = Math.round((standaloneCount / launchData.length) * 100);
-        const ratioEl = document.getElementById('stat-app-ratio');
-        if (ratioEl) ratioEl.textContent = `${ratio}% App`;
-
-        // Platform breakdown
-        const platforms = {};
-        launchData.forEach(d => {
-          const p = d.platform || 'Other';
-          platforms[p] = (platforms[p] || 0) + 1;
-        });
-
-        const platformContainer = document.getElementById('platform-breakdown-container');
-        if (platformContainer) {
-          platformContainer.innerHTML = Object.entries(platforms).map(([plat, count]) => {
-            const pct = Math.round((count / launchData.length) * 100);
-            const iconMap = {
-              'Windows': 'fa-brands fa-windows',
-              'Android': 'fa-brands fa-android',
-              'iOS': 'fa-brands fa-apple',
-              'macOS': 'fa-brands fa-apple',
-              'Linux': 'fa-brands fa-linux'
-            };
-            const icon = iconMap[plat] || 'fa-solid fa-desktop';
-            return `
-              <div style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--color-card); border:1px solid var(--color-border); border-radius:20px; font-size:0.75rem; font-weight:600;">
-                <i class="${icon}"></i>
-                <span>${escapeHtml(plat)}:</span>
-                <span style="color:var(--color-primary);">${count} (${pct}%)</span>
-              </div>
-            `;
-          }).join('');
-        }
-      } else {
-        const ratioEl = document.getElementById('stat-app-ratio');
-        if (ratioEl) ratioEl.textContent = '100% Web';
-        const platformContainer = document.getElementById('platform-breakdown-container');
-        if (platformContainer) {
-          platformContainer.innerHTML = `<span style="font-size: 0.8rem; color: var(--color-text-muted);">No sessions recorded yet.</span>`;
-        }
-      }
+      renderTelemetryStats({
+        totalInstalls: installCount || 0,
+        totalLaunches: launchCount || launchRows.length,
+        standaloneLaunches,
+        totalAccounts: userCount || 0,
+        platforms,
+        accountLimited: (userCount || 0) <= 1
+      });
     } catch (err) {
       console.warn('Telemetry load note:', err);
     }
