@@ -5471,7 +5471,7 @@
 
     const sessionsTotalEl = document.getElementById('telemetry-sessions-total');
     if (sessionsTotalEl) {
-      sessionsTotalEl.textContent = totalLaunches > 0 ? `${Number(totalLaunches).toLocaleString()} sessions` : '';
+      sessionsTotalEl.textContent = totalLaunches > 0 ? `${Number(totalLaunches).toLocaleString()} this month` : '';
     }
 
     const platformContainer = document.getElementById('platform-breakdown-container');
@@ -5531,10 +5531,14 @@
         .select('*', { count: 'exact', head: true })
         .eq('event_type', 'app_install');
 
+      const now = new Date();
+      const monthStartIso = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+
       const { count: launchCount } = await supabase
         .from('app_analytics')
         .select('*', { count: 'exact', head: true })
-        .eq('event_type', 'app_launch');
+        .eq('event_type', 'app_launch')
+        .gte('created_at', monthStartIso);
 
       const pageSize = 1000;
       const totalExpected = Number(launchCount || 0);
@@ -5545,6 +5549,7 @@
           .from('app_analytics')
           .select('platform, display_mode')
           .eq('event_type', 'app_launch')
+          .gte('created_at', monthStartIso)
           .range(offset, offset + pageSize - 1);
         if (pageErr || !page || page.length === 0) break;
         launchRows.push(...page);

@@ -40,7 +40,8 @@ BEGIN
     COUNT(*) FILTER (WHERE display_mode = 'standalone')
   INTO v_total_launches, v_standalone_launches
   FROM public.app_analytics
-  WHERE event_type = 'app_launch';
+  WHERE event_type = 'app_launch'
+    AND created_at >= date_trunc('month', now());
 
   SELECT COUNT(*)
   INTO v_total_accounts
@@ -60,6 +61,7 @@ BEGIN
       COUNT(*) AS cnt
     FROM public.app_analytics
     WHERE event_type = 'app_launch'
+      AND created_at >= date_trunc('month', now())
     GROUP BY 1
   ) p;
 

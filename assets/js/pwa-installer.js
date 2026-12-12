@@ -676,10 +676,29 @@
   window.buildAnalyticsPayload = buildAnalyticsPayload;
   window.__ledgio_buildAnalyticsPayload = buildAnalyticsPayload;
 
-  // Track session launch once per browser session
+  // Track launch once per calendar month per browser/device (MAU-style)
   function trackSessionLaunch() {
-    if (!sessionStorage.getItem('ledgio_session_logged')) {
-      sessionStorage.setItem('ledgio_session_logged', 'true');
+    const now = new Date();
+    const currentMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+    let alreadyLogged = false;
+
+    try {
+      alreadyLogged = localStorage.getItem('ledgio_launch_month') === currentMonth;
+      if (!alreadyLogged) {
+        localStorage.setItem('ledgio_launch_month', currentMonth);
+      }
+    } catch {
+      try {
+        alreadyLogged = !!sessionStorage.getItem('ledgio_session_logged');
+        if (!alreadyLogged) {
+          sessionStorage.setItem('ledgio_session_logged', 'true');
+        }
+      } catch {
+        alreadyLogged = false;
+      }
+    }
+
+    if (!alreadyLogged) {
       const log = () => logAppAnalytics('app_launch');
       if ('requestIdleCallback' in window) {
         requestIdleCallback(log, { timeout: 3000 });
