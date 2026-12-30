@@ -12648,7 +12648,7 @@
           const pillEl = dDoc.getElementById('hero-release-text');
           const pillText = pillEl ? pillEl.textContent : '';
           const cfgVer = dWin.LEDGIO_VERSION;
-          g73_6_passed = Boolean(cfgVer === '1.12.13' && pillText.includes('v1.12.13'));
+          g73_6_passed = Boolean(cfgVer === '1.12.14' && pillText.includes('v1.12.14'));
           log('Gate 73.6: Version v1.11.5 consistent in config and hero pill',
             g73_6_passed, 'config: ' + cfgVer + ', pill: ' + pillText);
 
@@ -13169,6 +13169,68 @@
           win.showToast = origShowToast;
         } catch (e) {
           log('Gate 79: Execution exception', false, e.message);
+        }
+
+        // =====================================================================
+        // GATE 80: Client-only fields never reach Supabase (loans "5 retries exhausted")
+        // =====================================================================
+        log('--- Starting Gate 80: Client-only fields stripped from sync payloads ---', true, 'INFO');
+        try {
+          const origSupabase80 = win.__ledgio_getSupabaseForTesting ? win.__ledgio_getSupabaseForTesting() : null;
+          // Real column lists (probed against the live project); PostgREST rejects any other key with a permanent 400.
+          const columns80 = {
+            loans: ['id', 'user_id', 'person_name', 'direction', 'principal', 'loan_date', 'notes', 'kind', 'created_at', 'updated_at'],
+            goals: ['id', 'user_id', 'name', 'target_amount', 'target_date', 'category', 'color', 'icon', 'notes', 'created_at', 'updated_at'],
+            expenses: ['id', 'user_id', 'name', 'amount', 'category', 'date', 'created_at', 'updated_at']
+          };
+          const sent80 = [];
+          win.__ledgio_setSupabaseForTesting({
+            from: (table) => ({
+              upsert: async (payload) => {
+                const bad = Object.keys(payload).find(k => !(columns80[table] || []).includes(k));
+                if (bad) return { status: 400, error: { code: 'PGRST204', message: `Could not find the '${bad}' column of '${table}' in the schema cache` } };
+                sent80.push({ table, payload });
+                return { data: [payload], error: null };
+              },
+              delete: async () => ({ error: null })
+            })
+          });
+          win.__ledgio_setCurrentUserForTesting({ id: 'test_gate80_user' });
+
+          // 80.1: a loan edited after a cloud pull carries syncedAt (app.js pull + sync-engine ack both set it)
+          const loan80 = { id: '9807121c-0000-4000-8000-000000000080', user_id: 'test_gate80_user', person_name: 'Abhinav', direction: 'lent', principal: 500, loan_date: '2026-12-24', notes: '', kind: 'cash', created_at: '2026-12-24T10:00:00Z', updated_at: '2026-12-29T10:00:00Z', syncedAt: '2026-12-24T10:00:00Z' };
+          win.__ledgio_saveDeadLetterQueue([]);
+          win.__ledgio_saveSyncQueue([{ id: 'g80_loan', table: 'loans', action: 'UPSERT', data: loan80, retries: 0 }]);
+          await win.__ledgio_processSyncQueue(true);
+          const loanSent = sent80.find(s => s.table === 'loans' && s.payload.id === loan80.id);
+          log('Gate 80.1: Loan UPSERT carrying syncedAt syncs instead of failing on an unknown column',
+            !!loanSent && !('syncedAt' in loanSent.payload) && (win.__ledgio_getSyncQueue() || []).length === 0,
+            loanSent ? `Sent keys: ${Object.keys(loanSent.payload).join(',')}` : `Not sent; queue: ${JSON.stringify((win.__ledgio_getSyncQueue() || []).map(q => q.lastError))}`);
+
+          // 80.2: goal-linked savings expense is queued with camelCase createdAt; it must arrive as created_at
+          const exp80 = { id: '00000000-0000-4000-8000-0000000000e8', user_id: 'test_gate80_user', name: 'Savings: Bike', amount: 200, category: 'savings', date: '2026-12-28', createdAt: '2026-12-28T09:00:00Z', updatedAt: '2026-12-28T09:00:00Z' };
+          win.__ledgio_saveSyncQueue([{ id: 'g80_exp', table: 'expenses', action: 'UPSERT', data: exp80, retries: 0 }]);
+          await win.__ledgio_processSyncQueue(true);
+          const expSent = sent80.find(s => s.table === 'expenses' && s.payload.id === exp80.id);
+          log('Gate 80.2: Goal-linked expense createdAt is sent as created_at, not as an unknown column',
+            !!expSent && expSent.payload.created_at === exp80.createdAt && !('createdAt' in expSent.payload),
+            expSent ? `Sent keys: ${Object.keys(expSent.payload).join(',')}` : 'Not sent');
+
+          // 80.3: items already dead-lettered by this bug heal on their own (once)
+          const goal80 = { id: '00000000-0000-4000-8000-0000000000a8', user_id: 'test_gate80_user', name: 'Bike', target_amount: 5000, category: 'general', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-02T00:00:00Z', syncedAt: '2026-12-01T00:00:00Z' };
+          win.__ledgio_saveSyncQueue([]);
+          win.__ledgio_saveDeadLetterQueue([{ id: 'g80_dl', table: 'goals', action: 'UPSERT', data: goal80, retries: 5, failedAt: '2026-12-24T00:00:00Z', lastError: { code: 'PGRST204', message: "Could not find the 'syncedAt' column of 'goals' in the schema cache" } }]);
+          await win.__ledgio_processSyncQueue(true);
+          const goalSent = sent80.find(s => s.table === 'goals' && s.payload.id === goal80.id);
+          log('Gate 80.3: Dead-lettered item rejected for syncedAt is re-queued and synced automatically',
+            !!goalSent && (win.__ledgio_getDeadLetterQueue() || []).length === 0 && (win.__ledgio_getSyncQueue() || []).length === 0,
+            `Sent: ${!!goalSent}, DL: ${(win.__ledgio_getDeadLetterQueue() || []).length}, queue: ${(win.__ledgio_getSyncQueue() || []).length}`);
+
+          win.__ledgio_saveSyncQueue([]);
+          win.__ledgio_saveDeadLetterQueue([]);
+          if (origSupabase80) win.__ledgio_setSupabaseForTesting(origSupabase80);
+        } catch (e) {
+          log('Gate 80: Execution exception', false, e.message);
         }
 
 

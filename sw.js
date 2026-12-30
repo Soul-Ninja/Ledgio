@@ -1,6 +1,6 @@
 /**
  * Ledgio — Progressive Web App Service Worker
- * Version: 1.12.13
+ * Version: 1.12.14
  * 
  * Provides:
  * - 100% offline access to all app features
@@ -9,8 +9,8 @@
  */
 
 // eslint-disable-next-line no-unused-vars -- version token verified by build and CI scripts
-const LEDGIO_VERSION = '1.12.13';
-const CACHE_NAME = 'ledgio-v1.12.13';
+const LEDGIO_VERSION = '1.12.14';
+const CACHE_NAME = 'ledgio-v1.12.14';
 
 const APP_SHELL = [
   './',
@@ -25,9 +25,9 @@ const APP_SHELL = [
 
   // Vendor Libraries
   './assets/vendor/supabase.min.js',
-  './assets/vendor/supabase.min.js?v=1.12.13',
+  './assets/vendor/supabase.min.js?v=1.12.14',
   './assets/vendor/chart.min.js',
-  './assets/vendor/chart.min.js?v=1.12.13',
+  './assets/vendor/chart.min.js?v=1.12.14',
   './assets/vendor/fontawesome-c2-v2.css',
 
   // Self-Hosted Fonts
@@ -41,62 +41,62 @@ const APP_SHELL = [
 
   // Core CSS (Minified & Active Sheets)
   './assets/css/tokens.min.css',
-  './assets/css/tokens.min.css?v=1.12.13',
+  './assets/css/tokens.min.css?v=1.12.14',
   './assets/css/styles-c1-v1.min.css',
-  './assets/css/styles-c1-v1.min.css?v=1.12.13',
+  './assets/css/styles-c1-v1.min.css?v=1.12.14',
   './assets/css/dashboard-c2-v1.min.css',
-  './assets/css/dashboard-c2-v1.min.css?v=1.12.13',
+  './assets/css/dashboard-c2-v1.min.css?v=1.12.14',
   './assets/css/dashboard-theme-p3b-v1.css',
-  './assets/css/dashboard-theme-p3b-v1.css?v=1.12.13',
+  './assets/css/dashboard-theme-p3b-v1.css?v=1.12.14',
   './assets/css/auth-legal-v2.css',
-  './assets/css/auth-legal-v2.css?v=1.12.13',
+  './assets/css/auth-legal-v2.css?v=1.12.14',
   './assets/css/landing-b5-v1.min.css',
-  './assets/css/landing-b5-v1.min.css?v=1.12.13',
+  './assets/css/landing-b5-v1.min.css?v=1.12.14',
   './assets/css/landing-b7-v1.css',
-  './assets/css/landing-b7-v1.css?v=1.12.13',
+  './assets/css/landing-b7-v1.css?v=1.12.14',
   './assets/css/landing-alive-b7-v1.css',
-  './assets/css/landing-alive-b7-v1.css?v=1.12.13',
+  './assets/css/landing-alive-b7-v1.css?v=1.12.14',
   './assets/css/landing-b9-v1.css',
-  './assets/css/landing-b9-v1.css?v=1.12.13',
+  './assets/css/landing-b9-v1.css?v=1.12.14',
 
   // Core JS (Minified & Active Scripts)
   './assets/js/supabase-config-p3a-v1.min.js',
-  './assets/js/supabase-config-p3a-v1.min.js?v=1.12.13',
+  './assets/js/supabase-config-p3a-v1.min.js?v=1.12.14',
   './assets/js/auth-art-v1.js',
   './assets/js/auth-c1-v1.min.js',
-  './assets/js/auth-c1-v1.min.js?v=1.12.13',
+  './assets/js/auth-c1-v1.min.js?v=1.12.14',
   './assets/js/sync-engine.min.js',
-  './assets/js/sync-engine.min.js?v=1.12.13',
+  './assets/js/sync-engine.min.js?v=1.12.14',
   './assets/js/loans.min.js',
-  './assets/js/loans.min.js?v=1.12.13',
+  './assets/js/loans.min.js?v=1.12.14',
   './assets/js/income.min.js',
-  './assets/js/income.min.js?v=1.12.13',
+  './assets/js/income.min.js?v=1.12.14',
   './assets/js/goals.min.js',
-  './assets/js/goals.min.js?v=1.12.13',
+  './assets/js/goals.min.js?v=1.12.14',
   './assets/js/categories.min.js',
-  './assets/js/categories.min.js?v=1.12.13',
+  './assets/js/categories.min.js?v=1.12.14',
   './assets/js/expenses-p3a-v1.min.js',
-  './assets/js/expenses-p3a-v1.min.js?v=1.12.13',
+  './assets/js/expenses-p3a-v1.min.js?v=1.12.14',
   './assets/js/vault.min.js',
-  './assets/js/vault.min.js?v=1.12.13',
+  './assets/js/vault.min.js?v=1.12.14',
   './assets/js/pwa-installer.min.js',
-  './assets/js/pwa-installer.min.js?v=1.12.13',
+  './assets/js/pwa-installer.min.js?v=1.12.14',
   './assets/js/app-c2-v1.min.js',
-  './assets/js/app-c2-v1.min.js?v=1.12.13',
+  './assets/js/app-c2-v1.min.js?v=1.12.14',
   './assets/js/landing-b3-v2.min.js',
-  './assets/js/landing-b3-v2.min.js?v=1.12.13',
+  './assets/js/landing-b3-v2.min.js?v=1.12.14',
   './assets/js/landing-alive-b7-v1.js',
-  './assets/js/landing-alive-b7-v1.js?v=1.12.13',
+  './assets/js/landing-alive-b7-v1.js?v=1.12.14',
   './assets/js/landing-demo-b8-v1.min.js',
-  './assets/js/landing-demo-b8-v1.min.js?v=1.12.13',
+  './assets/js/landing-demo-b8-v1.min.js?v=1.12.14',
   './assets/js/landing-mobile-b3-v1.min.js',
-  './assets/js/landing-mobile-b3-v1.min.js?v=1.12.13',
+  './assets/js/landing-mobile-b3-v1.min.js?v=1.12.14',
   './assets/js/hero-ascii-v1.min.js',
-  './assets/js/hero-ascii-v1.min.js?v=1.12.13',
+  './assets/js/hero-ascii-v1.min.js?v=1.12.14',
   './assets/js/hero-ascii-b7-v1.min.js',
-  './assets/js/hero-ascii-b7-v1.min.js?v=1.12.13',
+  './assets/js/hero-ascii-b7-v1.min.js?v=1.12.14',
   './assets/js/closing-ascii-b7-v1.min.js',
-  './assets/js/closing-ascii-b7-v1.min.js?v=1.12.13',
+  './assets/js/closing-ascii-b7-v1.min.js?v=1.12.14',
   './assets/js/debug-viewport.js',
 
   // Active Images

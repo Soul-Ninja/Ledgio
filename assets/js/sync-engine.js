@@ -326,6 +326,15 @@
     syncBridge.updateSyncStatusUI();
   }
 
+  // App-only bookkeeping keys (syncedAt, camelCase timestamps) are not columns: PostgREST rejects them
+  // with a permanent 400 (PGRST204), which dead-letters the item. Strip them from every outgoing row.
+  const CLIENT_ONLY_KEYS = ['syncedAt', 'createdAt', 'updatedAt', 'updated_at'];
+  function toServerRow(payload) {
+    if (payload.createdAt && !payload.created_at) payload.created_at = payload.createdAt;
+    CLIENT_ONLY_KEYS.forEach(k => delete payload[k]);
+    return payload;
+  }
+
   function enqueueMutation(table, action, data) {
     const uid = syncBridge.getUserId();
     if (!uid || uid === 'default_user') return null;
@@ -761,6 +770,26 @@
         }
       }
 
+      // Auto-heal items dead-lettered only because a client-only key reached PostgREST (now stripped by toServerRow).
+      // healedClientKeys makes this one-shot, so an item that fails again for another reason stays put.
+      for (let j = deadLetter.length - 1; j >= 0; j--) {
+        const dlItem = deadLetter[j];
+        if (!dlItem || dlItem.action !== 'UPSERT' || !dlItem.data || dlItem.healedClientKeys) continue;
+        const errStr = typeof dlItem.lastError === 'string' ? dlItem.lastError : (dlItem.lastError ? `${dlItem.lastError.message || ''} ${dlItem.lastError.code || ''}` : '');
+        const isUnknownColumn = /PGRST204|42703|column/i.test(errStr);
+        if (isUnknownColumn && CLIENT_ONLY_KEYS.some(k => errStr.includes(k))) {
+          dlItem.healedClientKeys = true;
+          dlItem.retries = 0;
+          delete dlItem.nextRetryTime;
+          delete dlItem.lastError;
+          delete dlItem.failedAt;
+          deadLetter.splice(j, 1);
+          queue.push(dlItem);
+          dlModified = true;
+          queueModified = true;
+        }
+      }
+
       for (let i = 0; i < queue.length; i++) {
         const item = queue[i];
         if (!item) continue;
@@ -826,8 +855,7 @@
           if (item.table === 'expenses') {
             if (item.action === 'UPSERT') {
               const payload = { ...item.data, user_id: item.data.user_id || currentUser.id };
-              delete payload.updated_at;
-              delete payload.updatedAt;
+              toServerRow(payload);
               const query = supabase.from('expenses').upsert(payload, { onConflict: 'id' });
               if (query && typeof query.select === 'function') {
                 res = await query.select();
@@ -840,8 +868,7 @@
           } else if (item.table === 'budgets') {
             if (item.action === 'UPSERT') {
               const payload = { ...item.data, user_id: item.data.user_id || currentUser.id };
-              delete payload.updated_at;
-              delete payload.updatedAt;
+              toServerRow(payload);
               const query = supabase.from('budgets').upsert(payload, { onConflict: 'user_id,category' });
               if (query && typeof query.select === 'function') {
                 res = await query.select();
@@ -854,8 +881,7 @@
           } else if (item.table === 'profiles') {
             if (item.action === 'UPSERT' || item.action === 'UPDATE') {
               const payload = { ...item.data, id: item.data.id || currentUser.id };
-              delete payload.updated_at;
-              delete payload.updatedAt;
+              toServerRow(payload);
               const query = supabase.from('profiles').upsert(payload, { onConflict: 'id' });
               if (query && typeof query.select === 'function') {
                 res = await query.select();
@@ -866,8 +892,7 @@
           } else if (item.table === 'goals') {
             if (item.action === 'UPSERT') {
               const payload = { ...item.data, user_id: item.data.user_id || currentUser.id };
-              delete payload.updated_at;
-              delete payload.updatedAt;
+              toServerRow(payload);
               const query = supabase.from('goals').upsert(payload, { onConflict: 'id' });
               if (query && typeof query.select === 'function') {
                 res = await query.select();
@@ -880,8 +905,7 @@
           } else if (item.table === 'goal_deposits') {
             if (item.action === 'UPSERT') {
               const payload = { ...item.data, user_id: item.data.user_id || currentUser.id };
-              delete payload.updated_at;
-              delete payload.updatedAt;
+              toServerRow(payload);
               const query = supabase.from('goal_deposits').upsert(payload, { onConflict: 'id' });
               if (query && typeof query.select === 'function') {
                 res = await query.select();
@@ -907,8 +931,7 @@
                 queueModified = true;
               }
               const payload = { ...item.data, id, user_id: uid };
-              delete payload.updated_at;
-              delete payload.updatedAt;
+              toServerRow(payload);
               const query = supabase.from('loans').upsert(payload, { onConflict: 'id' });
               if (query && typeof query.select === 'function') {
                 res = await query.select();
@@ -934,8 +957,7 @@
                 queueModified = true;
               }
               const payload = { ...item.data, id, user_id: uid };
-              delete payload.updated_at;
-              delete payload.updatedAt;
+              toServerRow(payload);
               const query = supabase.from('loan_settlements').upsert(payload, { onConflict: 'id' });
               if (query && typeof query.select === 'function') {
                 res = await query.select();
