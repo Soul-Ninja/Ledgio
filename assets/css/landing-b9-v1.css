@@ -457,3 +457,256 @@ html.is-standalone body.lp .pwa-installed-pill { display: inline-flex !important
   /* Hero dashboard header: drop the decorative icon buttons so the title is not clipped */
   body.lp .mob-rep-right .mob-rep-icon { display: none; }
 }
+
+/* =========================================================================
+   v1.12.16 polish layer: per-section entrances, depth, hover and press feedback.
+   Entrances use the individual translate / scale / rotate properties so they
+   compose with (and never fight) the older `transform: ... !important` reveal
+   rules. Everything here animates transform or opacity only. All motion is
+   gated on html.alive-ready, which landing-alive never sets under reduced motion.
+   The !important transitions skip elements whose inline style sets a transition,
+   so an inline `transition: none` (used by the regression gates) still wins.
+   ========================================================================= */
+:root {
+  --lp-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --lp-ease-press: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* ---------- Narrow phone fixes ---------- */
+@media (max-width: 400px) {
+  /* "Dashboard" was clipped to "Dashboa" at 390px: the sync chip keeps its tick, drops its label */
+  body.lp .mob-rep-sync span { display: none; }
+}
+@media (max-width: 767px) {
+  /* The quick-add FAB sat on top of the last transaction amount */
+  body.lp .mob-tx-list { padding-bottom: 44px; }
+}
+
+/* ---------- Section entrances (each section moves the way its content works) ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .alive-ready body.lp :is(.why-card, .step-card, .faq-accordion-item, .closing-cta-card, .feature-demo-frame, .half-frame)[data-appear]:not([style*="transition"]) {
+    transition-property: opacity, transform, translate, scale, rotate !important;
+    transition-duration: 760ms !important;
+    transition-timing-function: var(--lp-ease-out) !important;
+  }
+  .alive-ready body.lp :is(.why-card, .step-card, .faq-accordion-item, .closing-cta-card, .feature-demo-frame, .half-frame)[data-appear]:not(.is-appeared):not(.is-revealed) {
+    transform: none;
+  }
+
+  /* Problem: the three promises fan out from one device, the middle card first */
+  .alive-ready body.lp .why-cards-grid .why-card[data-appear] { transition-delay: calc((var(--i, 3) - 3) * 90ms) !important; }
+  .alive-ready body.lp .why-cards-grid .why-card[data-appear]:not(.is-appeared) { translate: 0 22px; scale: 0.97; }
+  @media (min-width: 1024px) {
+    .alive-ready body.lp .why-cards-grid .why-card:nth-child(1)[data-appear]:not(.is-appeared) { translate: 56% 14px; }
+    .alive-ready body.lp .why-cards-grid .why-card:nth-child(3)[data-appear]:not(.is-appeared) { translate: -56% 14px; }
+    .alive-ready body.lp .why-cards-grid .why-card:nth-child(2)[data-appear] { transition-delay: 0ms !important; }
+    .alive-ready body.lp .why-cards-grid .why-card:is(:nth-child(1), :nth-child(3))[data-appear] { transition-delay: 120ms !important; }
+  }
+
+  /* Steps: a sequence, so each card arrives after the one before it, from the leading edge */
+  .alive-ready body.lp .steps-grid .step-card[data-appear] { transition-delay: calc((var(--i, 1) - 1) * 150ms) !important; }
+  .alive-ready body.lp .steps-grid .step-card[data-appear]:not(.is-appeared) { translate: -28px 0; }
+  .alive-ready body.lp .steps-grid .step-card .step-card-num {
+    transition: scale 520ms var(--lp-ease-out), opacity 520ms var(--lp-ease-out);
+    transition-delay: calc((var(--i, 1) - 1) * 150ms + 260ms);
+  }
+  .alive-ready body.lp .steps-grid .step-card:not(.is-appeared) .step-card-num { scale: 0.6; opacity: 0; }
+
+  /* Demos: the product window tilts up into the reader's view, like a screen being raised */
+  .alive-ready body.lp :is(.feature-pair, .feature-grid-two, .feature-section) { perspective: 1600px; }
+  .alive-ready body.lp :is(.feature-demo-frame, .half-frame)[data-appear]:not([style*="transition"]) {
+    transform-origin: 50% 100%;
+    transition-duration: 980ms !important;
+    transition-delay: 60ms !important;
+  }
+  .alive-ready body.lp .feature-grid-two > :nth-child(2)[data-appear] { transition-delay: 180ms !important; }
+  .alive-ready body.lp :is(.feature-demo-frame, .half-frame)[data-appear]:not(.is-appeared) {
+    translate: 0 48px;
+    rotate: x 9deg;
+    scale: 0.97;
+  }
+
+  /* FAQ: a list, so rows cascade in quickly from the leading edge once the section arrives */
+  .alive-ready body.lp .section-faq .faq-accordion-item {
+    /* !important: landing-b5 pins this item's transition list with !important */
+    transition: translate 560ms var(--lp-ease-out), opacity 560ms var(--lp-ease-out), border-color 200ms ease-out, transform 160ms var(--lp-ease-press) !important;
+  }
+  .alive-ready body.lp .section-faq:not(.in-view) .faq-accordion-item { translate: -18px 0; opacity: 0; }
+  .alive-ready body.lp .section-faq.in-view .faq-accordion-item:nth-child(2) { transition-delay: 55ms, 55ms, 0ms, 0ms !important; }
+  .alive-ready body.lp .section-faq.in-view .faq-accordion-item:nth-child(3) { transition-delay: 110ms, 110ms, 0ms, 0ms !important; }
+  .alive-ready body.lp .section-faq.in-view .faq-accordion-item:nth-child(4) { transition-delay: 165ms, 165ms, 0ms, 0ms !important; }
+  .alive-ready body.lp .section-faq.in-view .faq-accordion-item:nth-child(n+5) { transition-delay: 220ms, 220ms, 0ms, 0ms !important; }
+
+  /* Closing: the final card settles forward, then its call to action lands */
+  .alive-ready body.lp .closing-cta-card[data-appear]:not([style*="transition"]) { transition-duration: 900ms !important; }
+  .alive-ready body.lp .closing-cta-card[data-appear]:not(.is-appeared) { translate: 0 32px; scale: 0.94; }
+  .alive-ready body.lp .closing-cta-card .closing-actions,
+  .alive-ready body.lp .closing-cta-card .closing-guarantee {
+    transition: translate 640ms var(--lp-ease-out), opacity 640ms var(--lp-ease-out);
+    transition-delay: 320ms;
+  }
+  .alive-ready body.lp .closing-cta-card .closing-guarantee { transition-delay: 420ms; }
+  .alive-ready body.lp .closing-cta-card:not(.is-appeared) :is(.closing-actions, .closing-guarantee) { translate: 0 14px; opacity: 0; }
+
+  /* Hero: the dashboard preview rises out of the staircase once, after the headline */
+  .alive-ready body.lp #hero { perspective: 1800px; }
+  .alive-ready body.lp #hero .hero-product-stage {
+    transform-origin: 50% 0%;
+    animation: lp-stage-rise 1300ms var(--lp-ease-out) 260ms both;
+  }
+  .alive-ready body.lp .mobile-dashboard-replica {
+    transform-origin: 50% 0%;
+    animation: lp-stage-rise-sm 900ms var(--lp-ease-out) 200ms both;
+  }
+  .alive-ready body.lp .mobile-dashboard-replica :is(.mob-networth-card, .mob-stat-card, .mob-tx-row) {
+    animation: lp-pop-in 620ms var(--lp-ease-out) both;
+  }
+  .alive-ready body.lp .mobile-dashboard-replica .mob-networth-card { animation-delay: 420ms; }
+  .alive-ready body.lp .mobile-dashboard-replica .mob-stat-card:nth-child(1) { animation-delay: 500ms; }
+  .alive-ready body.lp .mobile-dashboard-replica .mob-stat-card:nth-child(2) { animation-delay: 560ms; }
+  .alive-ready body.lp .mobile-dashboard-replica .mob-stat-card:nth-child(3) { animation-delay: 620ms; }
+  .alive-ready body.lp .mobile-dashboard-replica .mob-stat-card:nth-child(4) { animation-delay: 680ms; }
+  .alive-ready body.lp .mobile-dashboard-replica .mob-tx-row:nth-child(1) { animation-delay: 760ms; }
+  .alive-ready body.lp .mobile-dashboard-replica .mob-tx-row:nth-child(2) { animation-delay: 820ms; }
+  .alive-ready body.lp .mobile-dashboard-replica .mob-tx-row:nth-child(3) { animation-delay: 880ms; }
+
+  /* Section seams: the divider ticker drifts like a passing data stream while it is on screen */
+  .alive-ready body.lp .ascii-ticker-divider {
+    opacity: 0;
+    transition: opacity 900ms ease-out;
+  }
+  .alive-ready body.lp .ascii-ticker-divider.in-view { opacity: 0.22; }
+  .alive-ready body.lp .ascii-ticker-divider > .lp-ticker-run {
+    display: inline-block;
+    white-space: nowrap;
+    animation: lp-ticker-drift 22s linear infinite alternate;
+    animation-play-state: paused;
+  }
+  .alive-ready body.lp .ascii-ticker-divider.in-view > .lp-ticker-run { animation-play-state: running; }
+}
+
+@keyframes lp-stage-rise {
+  from { translate: 0 64px; rotate: x 14deg; scale: 0.95; }
+  to   { translate: 0 0;    rotate: x 0deg;  scale: 1; }
+}
+@keyframes lp-stage-rise-sm {
+  from { translate: 0 36px; rotate: x 10deg; scale: 0.96; }
+  to   { translate: 0 0;    rotate: x 0deg;  scale: 1; }
+}
+@keyframes lp-pop-in {
+  from { opacity: 0; translate: 0 10px; }
+  to   { opacity: 1; translate: 0 0; }
+}
+@keyframes lp-ticker-drift {
+  from { translate: -3% 0; }
+  to   { translate: 3% 0; }
+}
+
+/* The divider fades at both ends instead of stopping at a hard edge */
+body.lp .ascii-ticker-divider {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+          mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+}
+
+/* ---------- Depth and lighting ---------- */
+/* Hero window: a soft cast shadow and a cool top edge, so it sits above the staircase */
+body.lp #hero .hero-product-stage { position: relative; }
+body.lp #hero .hero-product-stage::before {
+  content: "";
+  position: absolute;
+  inset: 6% 4% -2%;
+  z-index: -1;
+  border-radius: 32px;
+  background: radial-gradient(60% 50% at 50% 60%, rgba(0, 0, 0, 0.75), transparent 75%);
+  filter: blur(28px);
+  translate: 0 36px;
+  pointer-events: none;
+}
+body.lp #hero-mac-window {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 18%, transparent) !important;
+}
+body.lp .mobile-dashboard-replica {
+  box-shadow: 0 28px 60px -28px rgba(0, 0, 0, 0.9), inset 0 1px 0 color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* Closing card: a quiet pool of aqua light behind the call to action */
+body.lp .closing-cta-card { position: relative; isolation: isolate; overflow: hidden; }
+body.lp .closing-cta-card::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 120%;
+  height: 70%;
+  translate: -50% -38%;
+  z-index: -1;
+  background: radial-gradient(50% 50% at 50% 50%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%);
+  pointer-events: none;
+}
+
+/* Card light under the pointer. The older background-image spotlight was cancelled by
+   `background-image: none !important` on these cards, so it now lives on a layer that only fades. */
+body.lp :is(.why-card, .step-card, .feature-demo-frame, .half-frame) { position: relative; isolation: isolate; }
+body.lp :is(.why-card, .step-card, .feature-demo-frame, .half-frame) > .lp-card-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 30%), color-mix(in srgb, var(--accent) 8%, transparent), transparent 65%);
+  opacity: 0;
+  transition: opacity 260ms ease-out;
+  pointer-events: none;
+}
+
+/* ---------- Hover and press feedback ---------- */
+/* Once an entrance has played, cards answer the pointer at interaction speed, not entrance speed */
+.alive-ready body.lp :is(.why-card, .step-card, .faq-accordion-item, .feature-demo-frame, .half-frame, .closing-cta-card)[data-appear].lp-settled:not([style*="transition"]) {
+  transition: translate 260ms var(--lp-ease-press), scale 160ms var(--lp-ease-press), transform 160ms var(--lp-ease-press), border-color 200ms ease-out, opacity 200ms ease-out !important;
+  transition-delay: 0ms !important;
+}
+body.lp :is(.why-card, .step-card, .faq-accordion-item) { transition: translate 260ms var(--lp-ease-press), border-color 200ms ease-out, opacity 760ms var(--lp-ease-out), transform 160ms var(--lp-ease-press); }
+body.lp :is(.why-card-icon, .step-card-icon) { transition: translate 260ms var(--lp-ease-press), scale 260ms var(--lp-ease-press); }
+body.lp :is(.btn-pill-white, .btn-pill-glass, .btn-pill-emerald, .btn-pill-ghost) i { transition: translate 220ms var(--lp-ease-press); }
+body.lp .faq-accordion-trigger :is(i, svg) { transition: translate 220ms var(--lp-ease-press), transform 260ms var(--lp-ease-press); }
+
+@media (hover: hover) and (pointer: fine) {
+  body.lp :is(.why-card, .step-card, .feature-demo-frame, .half-frame):hover > .lp-card-light { opacity: 1; }
+  body.lp :is(.why-card, .step-card).is-appeared:hover { translate: 0 -4px; }
+  body.lp :is(.why-card, .step-card):hover :is(.why-card-icon, .step-card-icon) { translate: 0 -2px; scale: 1.08; }
+  body.lp .faq-accordion-item:hover { translate: 3px 0; transition-delay: 0ms !important; border-color: color-mix(in srgb, var(--accent) 28%, var(--border-subtle)) !important; }
+  body.lp :is(.btn-pill-white, .btn-pill-emerald):hover i.fa-arrow-right { translate: 3px 0; }
+  body.lp :is(.btn-pill-glass, .btn-pill-ghost):hover i.fa-play { translate: 2px 0; }
+}
+
+/* Demo controls answer a press immediately */
+body.lp :is(.motion-submit-btn, .motion-chip-btn, .plug-add-btn, .month-switch-btn, .paper-cat-chip, .mob-fab, .hero-chapter, .rep-step, .vault-blur-box) {
+  -webkit-tap-highlight-color: transparent;
+}
+body.lp :is(.month-switch-btn, .paper-cat-chip, .hero-chapter, .rep-step):active { scale: 0.96; }
+body.lp :is(.month-switch-btn, .paper-cat-chip, .hero-chapter, .rep-step) { transition-property: background-color, border-color, color, opacity, transform, scale; transition-duration: 160ms; transition-timing-function: var(--lp-ease-press); }
+
+/* Invitation: when a demo first comes into view, its main control pulses once so visitors know it is live */
+@media (prefers-reduced-motion: no-preference) {
+  .alive-ready body.lp :is(#scene1-submit-btn, #scene2-action-btn) { position: relative; }
+  .alive-ready body.lp :is(#scene1-submit-btn, #scene2-action-btn)::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    border: 2px solid var(--accent);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .alive-ready body.lp .feature-demo-frame.in-view :is(#scene1-submit-btn, #scene2-action-btn)::after {
+    animation: lp-invite 1600ms var(--lp-ease-out) 900ms 2;
+  }
+}
+@keyframes lp-invite {
+  0%   { opacity: 0.7; scale: 1; }
+  100% { opacity: 0;   scale: 1.12 1.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.lp .lp-card-light { display: none; }
+  body.lp :is(.why-card, .step-card, .faq-accordion-item, .why-card-icon, .step-card-icon) { translate: none !important; scale: none !important; }
+}

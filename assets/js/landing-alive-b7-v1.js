@@ -143,7 +143,7 @@
     // Update vertical rail fill & packet
     if (railFill && railPacket && railTrackHeight > 0) {
       var fillH = Math.round(p * railTrackHeight);
-      railFill.style.height = fillH + 'px';
+      railFill.style.transform = 'scaleY(' + p.toFixed(4) + ')';
       railPacket.style.transform = 'translateY(' + fillH + 'px)';
     }
 
@@ -202,10 +202,43 @@
 
     document.querySelectorAll('.section-problem,.section-steps,.section-faq,.section-closing,.feature-section,.feature-demo-frame,.half-frame')
       .forEach(function (n) { io.observe(n); });
+
+    // Section seams: wrap each divider's glyphs so they can drift, and run the drift only while on screen
+    var tickerIo = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { e.target.classList.toggle('in-view', e.isIntersecting); });
+    }, { threshold: 0 });
+    document.querySelectorAll('.ascii-ticker-divider').forEach(function (d) {
+      if (!d.querySelector('.lp-ticker-run')) {
+        var run = document.createElement('span');
+        run.className = 'lp-ticker-run';
+        while (d.firstChild) run.appendChild(d.firstChild);
+        d.appendChild(run);
+      }
+      tickerIo.observe(d);
+    });
+
+    // After a card's entrance has played, hand it fast interaction transitions
+    var settleIo = new IntersectionObserver(function (entries, obs) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        obs.unobserve(e.target);
+        var t = e.target;
+        setTimeout(function () { t.classList.add('lp-settled'); }, 1600);
+      });
+    }, { threshold: 0.1 });
+    document.querySelectorAll('.why-card[data-appear],.step-card[data-appear],.faq-accordion-item[data-appear],.feature-demo-frame[data-appear],.half-frame[data-appear],.closing-cta-card[data-appear]')
+      .forEach(function (n) { settleIo.observe(n); });
   }
 
   // Pointer card lighting
   if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    document.querySelectorAll('.feature-demo-frame,.half-frame,.why-card,.step-card').forEach(function (card) {
+      if (card.querySelector(':scope > .lp-card-light')) return;
+      var light = document.createElement('span');
+      light.className = 'lp-card-light';
+      light.setAttribute('aria-hidden', 'true');
+      card.insertBefore(light, card.firstChild);
+    });
     document.addEventListener('pointermove', function (ev) {
       var t = ev.target;
       var card = t && t.closest ? t.closest('.feature-demo-frame,.half-frame,.why-card,.step-card') : null;
