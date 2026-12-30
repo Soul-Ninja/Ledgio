@@ -535,6 +535,7 @@
           try { localStorage.removeItem('ledgio_income_pulled_' + getUserId()); } catch { /* ignore */ }
           try { localStorage.removeItem('ledgio_legacy_income_' + getUserId()); } catch { /* ignore */ }
           try { localStorage.removeItem('ledgio_last_sync_' + getUserId()); } catch { /* ignore */ }
+          try { localStorage.removeItem('ledgio_pull_cursor_' + getUserId()); } catch { /* ignore */ }
           try { localStorage.removeItem(getVaultStorageKey()); } catch { /* ignore */ }
           try { localStorage.removeItem('ledgio_vault_default_user'); } catch { /* ignore */ }
           if (window.LedgioVault) window.LedgioVault.resetVaultConfig(getUserId());
@@ -558,6 +559,7 @@
           try { localStorage.removeItem('ledgio_income_pulled_' + getUserId()); } catch { /* ignore */ }
           try { localStorage.removeItem('ledgio_legacy_income_' + getUserId()); } catch { /* ignore */ }
           try { localStorage.removeItem('ledgio_last_sync_' + getUserId()); } catch { /* ignore */ }
+          try { localStorage.removeItem('ledgio_pull_cursor_' + getUserId()); } catch { /* ignore */ }
           try { localStorage.removeItem(getVaultStorageKey()); } catch { /* ignore */ }
           try { localStorage.removeItem('ledgio_vault_default_user'); } catch { /* ignore */ }
           if (window.LedgioVault) window.LedgioVault.resetVaultConfig(getUserId());
@@ -998,6 +1000,7 @@
         try { localStorage.removeItem('ledgio_income_pulled_' + currentUser.id); } catch { /* ignore */ }
         try { localStorage.removeItem('ledgio_legacy_income_' + currentUser.id); } catch { /* ignore */ }
         try { localStorage.removeItem('ledgio_last_sync_' + currentUser.id); } catch { /* ignore */ }
+        try { localStorage.removeItem('ledgio_pull_cursor_' + currentUser.id); } catch { /* ignore */ }
         try { localStorage.removeItem(getVaultStorageKey()); } catch { /* ignore */ }
         try { localStorage.removeItem('ledgio_vault_default_user'); } catch { /* ignore */ }
         if (window.LedgioVault) window.LedgioVault.resetVaultConfig(currentUser.id);
@@ -1069,15 +1072,69 @@
         }
       }
 
-      // 2. Fire table queries concurrently with Promise.allSettled
+      // 2. Incremental pull: download only rows changed since the last pull. Unchanged rows come from local state,
+      // and a row count (or id list when counts differ) still catches rows deleted on another device.
+      const cursorKey = 'ledgio_pull_cursor_' + currentUser.id;
+      let cursors = {};
+      try { cursors = JSON.parse(localStorage.getItem(cursorKey) || '{}') || {}; } catch { cursors = {}; }
+      const fullRefresh = !cursors.fullAt || Date.now() - cursors.fullAt > 7 * 864e5; // weekly full pull repairs any silent local drift
+      const nextCursors = { fullAt: fullRefresh ? Date.now() : cursors.fullAt };
+      const PULL_OVERLAP_MS = 5 * 60 * 1000; // updated_at is the transaction start time, so a slow commit can land just behind the cursor
+      const maxUpdated = (rows, prev) => rows.reduce((m, r) => (r && r.updated_at && (!m || Date.parse(r.updated_at) > Date.parse(m)) ? r.updated_at : m), prev || null);
+
+      async function pullTable(table, orderCol, ascending, localRows, toRemote) {
+        const uid = currentUser.id;
+        const cursor = fullRefresh ? null : cursors[table];
+        if (cursor) {
+          try {
+            const since = new Date(Date.parse(cursor) - PULL_OVERLAP_MS).toISOString();
+            const [countRes, changedRes] = await Promise.all([
+              supabase.from(table).select('id', { count: 'exact', head: true }).eq('user_id', uid),
+              supabase.from(table).select('*').eq('user_id', uid).gt('updated_at', since)
+            ]);
+            if (countRes.error || changedRes.error || typeof countRes.count !== 'number' || !Array.isArray(changedRes.data)) {
+              throw countRes.error || changedRes.error || new Error('unexpected incremental response');
+            }
+            const changed = new Map(changedRes.data.map(r => [r.id, r]));
+            const local = new Map((localRows || []).filter(r => r && r.id).map(r => [r.id, r]));
+            let ids = [...new Set([...local.keys(), ...changed.keys()])];
+            // shortcut: equal counts with no pending writes are taken as "no remote deletes"; a local loss cancelled out by a remote delete waits for the weekly full pull
+            if (getSyncQueue().some(m => m.table === table) || countRes.count !== ids.length) {
+              const idsRes = await supabase.from(table).select('id').eq('user_id', uid);
+              if (idsRes.error || !Array.isArray(idsRes.data)) throw idsRes.error || new Error('unexpected id list response');
+              ids = idsRes.data.map(r => r.id);
+              const missing = ids.filter(id => !changed.has(id) && !local.has(id));
+              for (let i = 0; i < missing.length; i += 100) {
+                const { data, error } = await supabase.from(table).select('*').in('id', missing.slice(i, i + 100));
+                if (error) throw error;
+                (data || []).forEach(r => changed.set(r.id, r));
+              }
+            }
+            const rows = ids.map(id => changed.get(id) || (local.has(id) ? toRemote(local.get(id)) : null)).filter(Boolean);
+            if (orderCol) rows.sort((a, b) => { const x = String(a[orderCol] ?? ''), y = String(b[orderCol] ?? ''); return (x < y ? -1 : x > y ? 1 : 0) * (ascending ? 1 : -1); });
+            nextCursors[table] = maxUpdated(changedRes.data, cursor);
+            return { data: rows, error: null };
+          } catch (e) {
+            console.warn(`[Sync Engine] Incremental pull of ${table} failed; doing a full pull instead`, e);
+          }
+        }
+        let q = supabase.from(table).select('*').eq('user_id', uid);
+        if (orderCol) q = q.order(orderCol, { ascending });
+        const res = await q;
+        if (res && !res.error && Array.isArray(res.data)) nextCursors[table] = maxUpdated(res.data, null);
+        return res;
+      }
+      const same = r => r;
+
+      // Fire table queries concurrently with Promise.allSettled
       const tableQueries = [
-        supabase.from('expenses').select('*').eq('user_id', currentUser.id).order('date', { ascending: false }),
+        pullTable('expenses', 'date', false, state.expenses, e => ({ ...e, created_at: e.createdAt, updated_at: e.updatedAt })),
         supabase.from('budgets').select('*').eq('user_id', currentUser.id),
-        supabase.from('goals').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: false }),
-        supabase.from('goal_deposits').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: true }),
-        supabase.from('loans').select('*').eq('user_id', currentUser.id).order('loan_date', { ascending: false }),
-        supabase.from('loan_settlements').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: true }),
-        supabase.from('income_entries').select('*').eq('user_id', currentUser.id).order('entry_date', { ascending: false }),
+        pullTable('goals', 'created_at', false, state.goals, same),
+        pullTable('goal_deposits', 'created_at', true, state.goal_deposits, same),
+        pullTable('loans', 'loan_date', false, state.loans, same),
+        pullTable('loan_settlements', 'created_at', true, state.loan_settlements, same),
+        pullTable('income_entries', 'entry_date', false, state.income_entries, same),
         supabase.from('user_categories').select('*').eq('user_id', currentUser.id).order('name', { ascending: true })
       ];
 
@@ -1548,6 +1605,7 @@
       refreshUI();
       try {
         localStorage.setItem(getLastSyncKey(), new Date().toISOString());
+        localStorage.setItem(cursorKey, JSON.stringify(nextCursors));
       } catch { /* ignore */ }
     } catch (err) {
       console.warn('[Sync Engine] Error pulling remote changes:', err);
@@ -6617,6 +6675,7 @@
         try { localStorage.removeItem('ledgio_income_pulled_' + getUserId()); } catch { /* ignore */ }
         try { localStorage.removeItem('ledgio_legacy_income_' + getUserId()); } catch { /* ignore */ }
         try { localStorage.removeItem('ledgio_last_sync_' + getUserId()); } catch { /* ignore */ }
+        try { localStorage.removeItem('ledgio_pull_cursor_' + getUserId()); } catch { /* ignore */ }
         try { localStorage.removeItem('smartBudgetData'); } catch { /* ignore */ }
         try { localStorage.removeItem(getVaultStorageKey()); } catch { /* ignore */ }
         try { localStorage.removeItem('ledgio_vault_default_user'); } catch { /* ignore */ }

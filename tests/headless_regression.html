@@ -12648,7 +12648,7 @@
           const pillEl = dDoc.getElementById('hero-release-text');
           const pillText = pillEl ? pillEl.textContent : '';
           const cfgVer = dWin.LEDGIO_VERSION;
-          g73_6_passed = Boolean(cfgVer === '1.12.14' && pillText.includes('v1.12.14'));
+          g73_6_passed = Boolean(cfgVer === '1.12.15' && pillText.includes('v1.12.15'));
           log('Gate 73.6: Version v1.11.5 consistent in config and hero pill',
             g73_6_passed, 'config: ' + cfgVer + ', pill: ' + pillText);
 
@@ -13231,6 +13231,77 @@
           if (origSupabase80) win.__ledgio_setSupabaseForTesting(origSupabase80);
         } catch (e) {
           log('Gate 80: Execution exception', false, e.message);
+        }
+
+        // =====================================================================
+        // GATE 81: Incremental pull downloads only changed rows, deletes still propagate
+        // =====================================================================
+        log('--- Starting Gate 81: Incremental pull ---', true, 'INFO');
+        try {
+          const origSupabase81 = win.__ledgio_getSupabaseForTesting ? win.__ledgio_getSupabaseForTesting() : null;
+          const uid81 = 'test_gate81_user';
+          const mkExp81 = (n, updated) => ({ id: `00000000-0000-4000-8000-00000000081${n}`, user_id: uid81, name: `Exp ${n}`, amount: 10 * n, category: 'food', date: `2026-11-0${n}`, created_at: '2026-11-01T10:00:00.000Z', updated_at: updated });
+          const server81 = { expenses: [mkExp81(1, '2026-12-01T10:00:00.000Z'), mkExp81(2, '2026-11-20T10:00:00.000Z'), mkExp81(3, '2026-11-20T10:00:00.000Z'), mkExp81(4, '2026-11-20T10:00:00.000Z'), mkExp81(5, '2026-11-20T10:00:00.000Z')] };
+          let fullRows81 = 0, idListCalls81 = 0;
+          const q81 = (table) => {
+            const f = { eq: [], gt: null, inIds: null, head: false, cols: '*', single: false };
+            const run = () => {
+              let rows = table === 'profiles' ? [{ id: uid81 }] : (server81[table] || []).slice();
+              f.eq.forEach(([c, v]) => { rows = rows.filter(r => r[c] === v); });
+              if (f.gt) rows = rows.filter(r => r[f.gt[0]] > f.gt[1]);
+              if (f.inIds) rows = rows.filter(r => f.inIds.includes(r.id));
+              if (f.head) return { data: null, count: rows.length, error: null };
+              if (f.single) return { data: rows[0] || null, error: null };
+              if (table === 'expenses') { if (f.cols === '*') fullRows81 += rows.length; else idListCalls81++; }
+              return { data: rows.map(r => (f.cols === '*' ? { ...r } : { id: r.id })), error: null };
+            };
+            const b = {
+              select: (cols, opts) => { f.cols = cols || '*'; f.head = !!(opts && opts.head); return b; },
+              eq: (c, v) => { f.eq.push([c, v]); return b; },
+              gt: (c, v) => { f.gt = [c, v]; return b; },
+              in: (c, v) => { f.inIds = v; return b; },
+              order: () => b, limit: () => b,
+              single: () => { f.single = true; return b; },
+              upsert: async (p) => ({ data: [p], error: null }),
+              delete: () => b,
+              then: (res, rej) => Promise.resolve(run()).then(res, rej)
+            };
+            return b;
+          };
+          win.__ledgio_setSupabaseForTesting({ from: q81 });
+          win.__ledgio_setCurrentUserForTesting({ id: uid81 });
+          win.__ledgio_saveSyncQueue([]);
+          win.__ledgio_saveDeadLetterQueue([]);
+          win.localStorage.removeItem('ledgio_pull_cursor_' + uid81);
+          const state81 = win.__ledgio_getState();
+          state81.expenses = [];
+
+          await win.__ledgio_pullRemoteChanges(); // first pull: full download
+          const afterFirst81 = (win.__ledgio_getState().expenses || []).length;
+
+          // Another device: edits Exp 1, deletes Exp 2, adds Exp 6
+          server81.expenses[0] = { ...server81.expenses[0], name: 'Exp 1 edited', updated_at: '2026-12-02T10:00:00.000Z' };
+          server81.expenses.splice(1, 1);
+          server81.expenses.push(mkExp81(6, '2026-12-02T10:00:00.000Z'));
+          fullRows81 = 0;
+          await win.__ledgio_pullRemoteChanges();
+          const exps81 = win.__ledgio_getState().expenses || [];
+          const ids81 = exps81.map(e => e.name).sort().join(',');
+          log('Gate 81.1: Second pull downloads only changed rows, applies the edit, the add and the remote delete',
+            afterFirst81 === 5 && fullRows81 <= 2 && ids81 === 'Exp 1 edited,Exp 3,Exp 4,Exp 5,Exp 6',
+            `First pull: ${afterFirst81}, full rows downloaded: ${fullRows81}, state: ${ids81}`);
+
+          fullRows81 = 0; idListCalls81 = 0;
+          await win.__ledgio_pullRemoteChanges();
+          const exps81b = (win.__ledgio_getState().expenses || []).map(e => e.name).sort().join(',');
+          log('Gate 81.2: Pull with nothing changed skips the id list and keeps local data intact',
+            idListCalls81 === 0 && fullRows81 <= 2 && exps81b === ids81,
+            `Id-list calls: ${idListCalls81}, full rows: ${fullRows81}, state: ${exps81b}`);
+
+          win.localStorage.removeItem('ledgio_pull_cursor_' + uid81);
+          if (origSupabase81) win.__ledgio_setSupabaseForTesting(origSupabase81);
+        } catch (e) {
+          log('Gate 81: Execution exception', false, e.message);
         }
 
 
